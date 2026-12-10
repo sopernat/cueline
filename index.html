@@ -97,6 +97,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 #recb i{display:block;width:100%;height:100%;border-radius:50%;background:var(--red);transition:all .2s}
 #recb.live i{border-radius:6px;transform:scale(.55)}
 #prompt.rec #play{display:none}#prompt.rec #recb{display:block}
+#prompt:not(.rec) #recb{display:block;width:44px;height:44px;border-width:3px;padding:4px}
 /* sheet */
 .sheet{position:fixed;left:0;right:0;bottom:0;z-index:9;background:var(--p1);border-radius:20px 20px 0 0;
   padding:8px 18px calc(var(--sb) + 18px);transform:translateY(105%);transition:transform .25s ease;max-height:86vh;overflow:auto}
@@ -194,9 +195,9 @@ const K='cueline.scripts', KS='cueline.settings';
 const load=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(_){return d}};
 const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(_){}};
 const SAMPLE={id:'s1',updated:Date.now(),title:'How this works (sample)',body:
-"Hey, this is your teleprompter. Tap play and just start reading this out loud.\n\nThe words follow your voice. When you pause, I pause. When you start again, I pick up where you left off.\n\nIf you go off script for a bit, that's fine. Come back to the words and I'll catch up.\n\nTap any word to jump there. Tap Rec at the top to film yourself with the front camera while you read.\n\nEdit or delete this sample and paste your own script."};
+"Hey, this is your teleprompter. Tap play and just start reading this out loud.\n\nThe words follow your voice. When you pause, I pause. When you start again, I pick up where you left off.\n\nIf you go off script for a bit, that's fine. Come back to the words and I'll catch up.\n\nScroll back with your finger or tap any word, and I'll listen from there. Tap the red button to film yourself while you read, then save the video to Photos.\n\nEdit or delete this sample and paste your own script."};
 let scripts=load(K,null)||[SAMPLE];
-const S=Object.assign({size:34,lh:128,mg:22,cue:true,dim:true,cd:true,mx:false,my:false,lang:'en-US',mode:'voice',speed:35},load(KS,{}));
+const S=Object.assign({size:34,lh:128,mg:22,cue:true,dim:true,cd:true,mx:false,my:false,lang:'en-US',mode:'voice',speed:35,cam:true},load(KS,{}));
 let cur=null, editing=null;
 const views=id=>{$$('.view').forEach(v=>v.classList.toggle('on',v.id===id))};
 const toast=(m,ms=2600)=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),ms)};
@@ -252,7 +253,7 @@ function openPrompt(id){
   let i=0;
   text.innerHTML=cur.body.split(/\n+/).filter(p=>p.trim()).map(p=>'<p>'+p.trim().split(/\s+/).map(w=>`<span data-i="${i++}">${esc(w)}</span>`).join(' ')+'</p>').join('');
   spans=$$('#text span');W=spans.map(s=>norm(s.textContent));
-  pos=0;elapsed=0;y=target=0;applySet();views('prompt');requestAnimationFrame(()=>{stage.scrollTop=0;paint()});
+  pos=0;elapsed=0;y=target=0;applySet();views('prompt');if(S.cam&&!stream)camOn();requestAnimationFrame(()=>{stage.scrollTop=0;paint()});
 }
 const cueY=()=>Math.round(stage.clientHeight*(P.classList.contains('rec')?.3:.26));
 function applySet(){
@@ -288,15 +289,17 @@ function follow(transcript){
   const sp=transcript.split(/\s+/).map(norm).filter(Boolean).slice(-6);
   const key=sp.join(' ');if(!sp.length||key===lastTail)return;lastTail=key;
   const lw=sp[sp.length-1];let best=-1,bs=0;
+  const score=j=>{let s=1,t=j-1;
+    for(let k=sp.length-2;k>=0&&t>=0&&t>=j-8;k--){let f=-1;for(let u=t;u>=Math.max(0,t-2);u--)if(sim(sp[k],W[u])){f=u;break}if(f>=0){s++;t=f-1}}return s};
   for(let j=Math.max(0,pos-3);j<Math.min(W.length,pos+40);j++){
     if(!sim(lw,W[j]))continue;
-    let s=1,t=j-1;
-    for(let k=sp.length-2;k>=0&&t>=0&&t>=j-8;k--){let f=-1;for(let u=t;u>=Math.max(0,t-2);u--)if(sim(sp[k],W[u])){f=u;break}if(f>=0){s++;t=f-1}}
-    const ahead=j-pos;
+    const s=score(j),ahead=j-pos;
     const ok=s>=3||(s===2&&ahead<=14)||(s===1&&ahead>=0&&ahead<=2&&lw.length>=2);
     if(ok&&(s>bs||(s===bs&&Math.abs(ahead)<Math.abs(best-pos)))){bs=s;best=j}
   }
-  if(best>=0&&best+1>=pos){pos=best+1;paint();if(spans[best])spans[best].classList.add('now');toWord()}
+  /* not found nearby: you may have gone back to the start or jumped. Look everywhere, but only trust a clear 4-word match. */
+  if(best<0&&sp.length>=4)for(let j=0;j<W.length;j++){if(sim(lw,W[j])){const s=score(j);if(s>=4&&s>bs){bs=s;best=j}}}
+  if(best>=0){pos=best+1;paint();if(spans[best])spans[best].classList.add('now');toWord()}
   if(pos>=W.length)setTimeout(()=>{if(playing){pause();toast('That\'s the end. Nice.')}},800);
 }
 
@@ -306,11 +309,13 @@ function listen(){
   if(!SR){toast('Voice follow needs Safari (iPhone) or Chrome. Switched to fixed speed.',4000);S.mode='fixed';applySet();return false}
   if(!rec){rec=new SR();rec.continuous=true;rec.interimResults=true;
     rec.onresult=e=>{let t='';for(let i=0;i<e.results.length;i++)t+=e.results[i][0].transcript+' ';$('#mic').classList.add('hot');follow(t)};
-    rec.onerror=e=>{if(/not-allowed|service-not-allowed/.test(e.error)){listening=false;pause();toast('Microphone is blocked. Allow it for this site in your browser settings.',5000)}};
+    rec.onerror=e=>{if(mrec&&/audio-capture/.test(e.error)){listening=false;S.mode='fixed';applySet();toast('Your phone won\'t let voice follow and filming share the mic. Switched to fixed speed for this take.',6000);return}
+    if(/not-allowed|service-not-allowed/.test(e.error)){listening=false;pause();toast('Microphone is blocked. Allow it for this site in your browser settings.',5000)}};
     rec.onend=()=>{$('#mic').classList.remove('hot');lastTail='';if(listening)setTimeout(()=>{if(listening)try{rec.start()}catch(_){}},120)};
   }
   rec.lang=S.lang;listening=true;try{rec.start()}catch(_){}return true;
 }
+function freshListen(){lastTail='';if(listening&&rec)try{rec.abort()}catch(_){}}
 function unlisten(){listening=false;$('#mic').classList.remove('hot');if(rec)try{rec.stop()}catch(_){}}
 
 /* play / pause */
@@ -350,14 +355,25 @@ function frame(t){
 }
 requestAnimationFrame(frame);
 /* manual scroll / tap */
-const grab=()=>{hold=Date.now()+900;y=target=stage.scrollTop};
-stage.addEventListener('touchstart',grab,{passive:true});stage.addEventListener('touchmove',grab,{passive:true});
+let touching=false,syncT=0;
+const grab=()=>{hold=Date.now()+900;y=target=stage.scrollTop;clearTimeout(syncT);syncT=setTimeout(syncFromScroll,450)};
+function syncFromScroll(){
+  if(touching){syncT=setTimeout(syncFromScroll,300);return}
+  if(S.mode!=='voice'||!spans.length)return;
+  const top=stage.scrollTop+parseFloat(text.style.paddingTop||0);
+  let p=0;while(p<spans.length-1&&spans[p].offsetTop+spans[p].offsetHeight<=top)p++;
+  pos=p;paint();hold=0;toWord();freshListen();
+}
+stage.addEventListener('touchstart',()=>{touching=true;grab()},{passive:true});
+stage.addEventListener('touchmove',grab,{passive:true});
+stage.addEventListener('touchend',()=>{touching=false;grab()},{passive:true});
+stage.addEventListener('scroll',()=>{if(touching||Date.now()<hold)grab()},{passive:true});
 stage.addEventListener('wheel',grab,{passive:true});
-text.addEventListener('click',e=>{const s=e.target.closest('span');if(s){hold=0;setPos(+s.dataset.i);lastTail=''}});
+text.addEventListener('click',e=>{const s=e.target.closest('span');if(s){clearTimeout(syncT);hold=0;setPos(+s.dataset.i);freshListen()}});
 const lineJump=d=>{hold=0;if(S.mode==='fixed'){target=y=Math.max(0,stage.scrollTop+d*S.size*S.lh/100*2)}else{
   const top=spans[pos]?.offsetTop??0;let p=pos;
   if(d<0){while(p>0&&spans[p-1].offsetTop>=top-S.size*S.lh/100*1.5)p--}else{while(p<spans.length-1&&spans[p].offsetTop<=top+5)p++}
-  setPos(p);lastTail=''}};
+  setPos(p);freshListen()}};
 $('#bBack').onclick=()=>lineJump(-1);$('#bFwd').onclick=()=>lineJump(1);
 $$('.modes button').forEach(b=>b.onclick=()=>{const was=playing;pause();S.mode=b.dataset.m;applySet();target=y=stage.scrollTop;if(was)play()});
 $('#speed').oninput=e=>{S.speed=+e.target.value;save(KS,S)};
@@ -386,10 +402,11 @@ async function camOn(){
 }
 function camOff(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('#cam').srcObject=null;
   P.classList.remove('rec');$('#pRec').classList.remove('on');$('#pPrompt').classList.add('on');applySet()}
-$('#pRec').onclick=()=>{if(!stream)camOn()};
-$('#pPrompt').onclick=()=>{if(mrec)stopRec();camOff()};
+$('#pRec').onclick=()=>{S.cam=true;save(KS,S);if(!stream)camOn()};
+$('#pPrompt').onclick=()=>{S.cam=false;save(KS,S);if(mrec)stopRec();camOff()};
 $('#recb').onclick=async()=>{
   if(mrec){stopRec();return}
+  if(!stream&&!(await camOn()))return;
   if(S.cd&&!(await countdown()))return;
   const type=['video/mp4','video/webm;codecs=vp9,opus','video/webm'].find(t=>window.MediaRecorder&&MediaRecorder.isTypeSupported(t));
   try{mrec=new MediaRecorder(stream,type?{mimeType:type}:{})}catch(e){toast('Recording is not supported in this browser.');return}
