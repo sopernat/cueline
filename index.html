@@ -47,7 +47,7 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 .big{flex:1;min-height:52px;border-radius:14px;background:var(--o);color:#000;font-weight:700;font-size:17px}
 .ghost{min-height:52px;border-radius:14px;padding:0 18px;background:var(--p1);color:var(--red);font-weight:600}
 /* prompter */
-#cam{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1);display:none;background:#111}
+#cam{position:absolute;left:0;top:var(--st);width:100%;height:calc(100% - var(--st));object-fit:contain;object-position:top center;transform:scaleX(-1);display:none;background:#000}
 #prompt.rec #cam{display:block}
 #top{position:relative;z-index:3;display:flex;align-items:center;justify-content:space-between;padding:calc(var(--st) + 8px) 14px 8px}
 .pills{display:flex;gap:8px}
@@ -61,7 +61,8 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 @keyframes pulse{70%{box-shadow:0 0 0 8px transparent}}
 #stage{position:relative;z-index:2;flex:1;overflow-y:auto;overflow-x:hidden;scrollbar-width:none;-webkit-overflow-scrolling:touch}
 #stage::-webkit-scrollbar{display:none}
-#prompt.rec #stage{flex:0 0 44%;background:linear-gradient(#000d 70%,#0000)}
+#prompt.rec #stage{flex:0 0 44%;background:rgb(0 0 0/var(--bga,.35))}
+#prompt.rec #text{text-shadow:0 1px 3px #000c,0 0 10px #0008}
 #text{padding:0 var(--mg) 75vh;font-size:var(--sz);line-height:var(--lh);font-weight:600;letter-spacing:.005em;word-wrap:break-word}
 #text p{margin:0 0 .6em}
 #text span{transition:opacity .25s}
@@ -75,7 +76,10 @@ button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px soli
 #count{position:absolute;inset:0;z-index:5;display:none;place-items:center;font-size:140px;font-weight:800;background:#000a}
 #count.on{display:grid}
 #bottom{position:relative;z-index:3;background:#000;padding:0 14px calc(var(--sb) + 8px)}
-#prompt.rec #bottom{margin-top:auto;background:linear-gradient(#0000,#000c 30%)}
+#prompt.rec #bottom{margin-top:auto;background:linear-gradient(#0000,#0009 40%)}
+#prompt.rec .ruler.off{display:none}
+#prompt.rec .pill:not(.on){background:#0009}#prompt.rec #clock{background:#0009;color:#fff;padding:4px 10px;border-radius:12px}#prompt.rec #clock.live{background:var(--red)}
+#prompt.rec .modes button:not(.on),#prompt.rec .ruler{color:#ddd}
 #prog{height:3px;background:var(--p2);border-radius:2px;overflow:hidden;margin:0 -14px 10px}
 #prog i{display:block;height:100%;width:0;background:var(--o)}
 .modes{display:flex;justify-content:center;gap:4px;margin-bottom:6px}
@@ -117,6 +121,14 @@ select{background:var(--p2);border:0;border-radius:10px;padding:8px 10px;font-si
   padding:10px 16px;border-radius:12px;font-size:14px;max-width:90vw;text-align:center;opacity:0;pointer-events:none;transition:opacity .25s}
 #toast.on{opacity:1}
 @media(min-width:700px){#text{max-width:900px;margin:0 auto}}
+/* phone held sideways while filming */
+@media(orientation:landscape) and (max-height:520px){
+  #top,#bottom{padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right))}
+  #prompt.rec #stage{width:100%;max-width:calc(100dvh*16/9);align-self:center}
+  #prompt.rec .modes{display:none}
+  #recb{width:56px;height:56px}
+  #take video{max-height:44vh}
+}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style>
 </head>
@@ -169,6 +181,7 @@ select{background:var(--p2);border:0;border-radius:10px;padding:8px 10px;font-si
   <div class="row"><span>Text size</span><input type="range" id="sSize" min="20" max="72"></div>
   <div class="row"><span>Line spacing</span><input type="range" id="sLh" min="105" max="180"></div>
   <div class="row"><span>Side margins</span><input type="range" id="sMg" min="8" max="80"></div>
+  <div class="row"><span>Darkness behind script (filming)</span><input type="range" id="sBg" min="0" max="90"></div>
   <div class="row"><span>Cue line (where to look)</span><input type="checkbox" class="sw" id="sCue"></div>
   <div class="row"><span>Dim words I've said</span><input type="checkbox" class="sw" id="sDim"></div>
   <div class="row"><span>3 second countdown</span><input type="checkbox" class="sw" id="sCd"></div>
@@ -197,7 +210,7 @@ const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(_){}};
 const SAMPLE={id:'s1',updated:Date.now(),title:'How this works (sample)',body:
 "Hey, this is your teleprompter. Tap play and just start reading this out loud.\n\nThe words follow your voice. When you pause, I pause. When you start again, I pick up where you left off.\n\nIf you go off script for a bit, that's fine. Come back to the words and I'll catch up.\n\nScroll back with your finger or tap any word, and I'll listen from there. Tap the red button to film yourself while you read, then save the video to Photos.\n\nEdit or delete this sample and paste your own script."};
 let scripts=load(K,null)||[SAMPLE];
-const S=Object.assign({size:34,lh:128,mg:22,cue:true,dim:true,cd:true,mx:false,my:false,lang:'en-US',mode:'voice',speed:35,cam:true},load(KS,{}));
+const S=Object.assign({size:34,lh:128,mg:22,cue:true,dim:true,cd:true,mx:false,my:false,lang:'en-US',mode:'voice',speed:35,cam:true,bg:35},load(KS,{}));
 let cur=null, editing=null;
 const views=id=>{$$('.view').forEach(v=>v.classList.toggle('on',v.id===id))};
 const toast=(m,ms=2600)=>{const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>t.classList.remove('on'),ms)};
@@ -258,7 +271,7 @@ function openPrompt(id){
 const cueY=()=>Math.round(stage.clientHeight*(P.classList.contains('rec')?.3:.26));
 function applySet(){
   const r=document.documentElement.style;
-  r.setProperty('--sz',S.size+'px');r.setProperty('--lh',S.lh/100);r.setProperty('--mg',S.mg+'px');
+  r.setProperty('--sz',S.size+'px');r.setProperty('--lh',S.lh/100);r.setProperty('--mg',S.mg+'px');r.setProperty('--bga',S.bg/100);
   text.classList.toggle('dim',S.dim);P.classList.toggle('cueon',S.cue);
   stage.classList.toggle('mx',S.mx);stage.classList.toggle('my',S.my);
   $$('.modes button').forEach(b=>b.classList.toggle('on',b.dataset.m===S.mode));
@@ -384,22 +397,38 @@ $('#bEdit').onclick=()=>{pause();openEdit(cur.id)};
 const sheet=id=>{$$('.sheet').forEach(s=>s.classList.toggle('on',s.id===id))};
 $$('[data-close]').forEach(b=>b.onclick=()=>sheet(null));
 $('#bSet').onclick=$('#bSize').onclick=()=>{
-  $('#sSize').value=S.size;$('#sLh').value=S.lh;$('#sMg').value=S.mg;
+  $('#sSize').value=S.size;$('#sLh').value=S.lh;$('#sMg').value=S.mg;$('#sBg').value=S.bg;
   for(const[k,id]of[['cue','sCue'],['dim','sDim'],['cd','sCd'],['mx','sMx'],['my','sMy']])$('#'+id).checked=S[k];
   $('#sLang').value=S.lang;sheet('set')};
 const bind=(id,k,f=v=>+v)=>$('#'+id).addEventListener('input',e=>{S[k]=e.target.type==='checkbox'?e.target.checked:f(e.target.value);applySet()});
-bind('sSize','size');bind('sLh','lh');bind('sMg','mg');bind('sCue','cue');bind('sDim','dim');bind('sCd','cd');bind('sMx','mx');bind('sMy','my');bind('sLang','lang',v=>v);
+bind('sSize','size');bind('sLh','lh');bind('sMg','mg');bind('sBg','bg');bind('sCue','cue');bind('sDim','dim');bind('sCd','cd');bind('sMx','mx');bind('sMy','my');bind('sLang','lang',v=>v);
 $('#sLang').onchange=e=>{S.lang=e.target.value;if(rec)rec.lang=S.lang;applySet()};
 
 /* camera + recording */
 let stream=null,mrec=null,chunks=[],takeBlob=null,takeUrl=null;
+let camBusy=false;
+const isTall=()=>innerHeight>=innerWidth, isPhone=matchMedia('(pointer:coarse)').matches;
 async function camOn(){
+  if(camBusy)return false;
   if(!navigator.mediaDevices?.getUserMedia){toast('This browser can\'t use the camera here.');return false}
-  try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1080},height:{ideal:1920}},audio:true})}
-  catch(e){toast('Camera or mic blocked. Allow them for this site, then tap Rec again.',5000);return false}
-  const v=$('#cam');v.srcObject=stream;try{await v.play()}catch(_){}
-  P.classList.add('rec');$('#pRec').classList.add('on');$('#pPrompt').classList.remove('on');applySet();return true;
+  camBusy=true;
+  try{
+    /* Always ask for the WIDE size, even upright. iPhone then turns the picture to match how the phone is held.
+       Asking for 1080x1920 returns a zoomed-in sideways crop (WebKit bug 323550). */
+    const st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user',width:{ideal:1920},height:{ideal:1080},aspectRatio:{ideal:16/9}},audio:true});
+    if(!P.classList.contains('on')){st.getTracks().forEach(t=>t.stop());return false}
+    stream=st;
+  }catch(e){toast('Camera or mic blocked. Allow them for this site, then tap Rec again.',5000);return false}
+  finally{camBusy=false}
+  const v=$('#cam');
+  /* the true size is only known once the first frame is drawn */
+  const first=new Promise(r=>{v.requestVideoFrameCallback?v.requestVideoFrameCallback(()=>r()):v.addEventListener('loadeddata',()=>r(),{once:true});setTimeout(r,2500)});
+  v.srcObject=stream;
+  P.classList.add('rec');$('#pRec').classList.add('on');$('#pPrompt').classList.remove('on');
+  try{await v.play()}catch(_){}
+  await first;applySet();return !!stream;
 }
+$('#cam').addEventListener('resize',()=>{if(stream)applySet()});
 function camOff(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('#cam').srcObject=null;
   P.classList.remove('rec');$('#pRec').classList.remove('on');$('#pPrompt').classList.add('on');applySet()}
 $('#pRec').onclick=()=>{S.cam=true;save(KS,S);if(!stream)camOn()};
@@ -408,11 +437,15 @@ $('#recb').onclick=async()=>{
   if(mrec){stopRec();return}
   if(!stream&&!(await camOn()))return;
   if(S.cd&&!(await countdown()))return;
+  if(!stream)return;
+  const tall=isTall();
   const type=['video/mp4','video/webm;codecs=vp9,opus','video/webm'].find(t=>window.MediaRecorder&&MediaRecorder.isTypeSupported(t));
   try{mrec=new MediaRecorder(stream,type?{mimeType:type}:{})}catch(e){toast('Recording is not supported in this browser.');return}
   chunks=[];mrec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
   mrec.onstop=()=>{takeBlob=new Blob(chunks,{type:mrec.mimeType||type||'video/mp4'});mrec=null;
-    if(takeUrl)URL.revokeObjectURL(takeUrl);takeUrl=URL.createObjectURL(takeBlob);$('#tv').src=takeUrl;sheet('take')};
+    if(takeUrl)URL.revokeObjectURL(takeUrl);takeUrl=URL.createObjectURL(takeBlob);const tv=$('#tv');
+    tv.onloadedmetadata=()=>{if(isPhone&&tv.videoWidth&&(tv.videoHeight>=tv.videoWidth)!==tall)toast(`This take came out ${tall?'sideways':'upright'} (${tv.videoWidth}x${tv.videoHeight}). Tell Jasper.`,7000)};
+    tv.src=takeUrl;sheet('take')};
   mrec.start(1000);elapsed=0;$('#recb').classList.add('live');$('#clock').classList.add('live');
   const c=S.cd;S.cd=false;await play();S.cd=c;
 };
