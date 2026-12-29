@@ -440,7 +440,9 @@ $('#recb').onclick=async()=>{
   if(!stream)return;
   const tall=isTall();
   const type=['video/mp4','video/webm;codecs=vp9,opus','video/webm'].find(t=>window.MediaRecorder&&MediaRecorder.isTypeSupported(t));
-  try{mrec=new MediaRecorder(stream,type?{mimeType:type}:{})}catch(e){toast('Recording is not supported in this browser.');return}
+  /* Without a set bitrate the browser records at a low default, so movement turns blocky (Dec 29). */
+  const q={videoBitsPerSecond:20000000,audioBitsPerSecond:192000};
+  try{mrec=new MediaRecorder(stream,type?{mimeType:type,...q}:q)}catch(e){toast('Recording is not supported in this browser.');return}
   chunks=[];mrec.ondataavailable=e=>e.data.size&&chunks.push(e.data);
   mrec.onstop=()=>{takeBlob=new Blob(chunks,{type:mrec.mimeType||type||'video/mp4'});mrec=null;
     if(takeUrl)URL.revokeObjectURL(takeUrl);takeUrl=URL.createObjectURL(takeBlob);const tv=$('#tv');
